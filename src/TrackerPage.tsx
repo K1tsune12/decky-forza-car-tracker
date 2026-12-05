@@ -253,6 +253,11 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
   const [showCols, setShowCols] = useState(false);
   const toggleCol = (col: string) => {
     const next = hidden.includes(col) ? hidden.filter((c) => c !== col) : [...hidden, col];
+    // a hidden column can't show its arrow, so it stops sorting too
+    if (next.includes(sort)) {
+      setSort('');
+      setReverse(false);
+    }
     setHidden(next);
     saveHidden(game.key, next);
   };
