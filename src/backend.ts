@@ -25,6 +25,8 @@ export interface GameMeta {
   latestTotal: number;
   latestOwned: number;
   seasons: string[];
+  /** The data columns of the desktop table, in its order. */
+  headers: string[];
   tags: string[];
   filters: {
     makes: string[];
@@ -54,9 +56,12 @@ export interface CarRow {
   coll: string;
   addon: string;
   added: string;
+  addedTitle: string;
   new: boolean;
   owned: boolean;
   tags: string[];
+  /** Every data column (header -> text), as the desktop table shows it. */
+  cols: Record<string, string>;
 }
 
 export interface CarsResult {
@@ -119,9 +124,10 @@ export function getCars(
   adv: Record<string, string>,
   sort: string,
   limit: number,
+  reverse = false,
 ): Promise<CarsResult> {
-  return call<[string, string, string, Record<string, string>, string, number], CarsResult>(
-    'get_cars', game, query, show, adv, sort, limit,
+  return call<[string, string, string, Record<string, string>, string, number, boolean], CarsResult>(
+    'get_cars', game, query, show, adv, sort, limit, reverse,
   );
 }
 

@@ -36,14 +36,23 @@ ADV_KEYS = ("Make", "Car Type", "Country", "Collection", "Add-Ons", "class_from"
             "year_from", "year_to", "added", "tag")
 
 
+# legacy sort names (older frontends): column id + reverse
+OLD_SORTS = {"name": ("Car Name", False), "make": ("Make", False), "pi": ("Car Class", True),
+             "pi_asc": ("Car Class", False), "missing": ("owned", False)}
+
+
 def _car_row(c, gd):
+    season = gd.season_by_name.get(c.get("Added", ""), {})
     return {
         "id": c["_id"], "make": c.get("Make", ""), "name": c.get("Car Name", ""),
         "type": c.get("Car Type", ""), "cls": c.get("_class", ""), "pi": c.get("_pi"),
         "country": c.get("Country", ""), "coll": c.get("Collection", ""),
-        "addon": c.get("Add-Ons", ""), "added": c.get("Added", ""), "new": gd.is_new(c),
+        "addon": c.get("Add-Ons", ""), "added": c.get("Added", ""),
+        "addedTitle": season.get("title", ""), "new": gd.is_new(c),
         "owned": c["_id"] in gd.owned,
         "tags": sorted(gd.tags.get(c["_id"], ()), key=str.lower),
+        # every data column, as the desktop table shows them
+        "cols": {h: str(c.get(h, "") or "") for h in gd.headers},
     }
 
 
@@ -125,6 +134,7 @@ class Plugin:
                     "latestTotal": len(latest),
                     "latestOwned": sum(1 for c in latest if c["_id"] in gd.owned),
                     "seasons": [s["name"] for s in reversed(gd.seasons)],
+                    "headers": list(gd.headers),
                     "tags": gd.all_tags(),
                     "filters": {
                         "makes": gd.makes, "types": gd.car_types, "countries": gd.countries,
@@ -134,15 +144,23 @@ class Plugin:
                 })
         return {"games": games, "version": self.store.version, "sync": self.sync.status()}
 
-    async def get_cars(self, game, query="", show="all", adv=None, sort="", limit=60):
+    async def get_cars(self, game, query="", show="all", adv=None, sort="", limit=60,
+                       reverse=False):
+        """Filtered, sorted rows. `sort` is a column id like the desktop table's
+        ('owned', 'tags', 'added' or a data header) with `reverse`; '' keeps the
+        list order."""
         if game not in td.GAMES:
             return {"ok": False, "error": "unknown game"}
         gd = self.store.game(game)
         adv = _clean_adv(adv)
         show_value = {"owned": "Owned", "missing": "Not owned"}.get(show, "All")
-        col, rev = {"name": ("Car Name", False), "make": ("Make", False),
-                    "pi": ("Car Class", True), "pi_asc": ("Car Class", False),
-                    "added": ("added", True), "missing": ("owned", False)}.get(sort, (None, False))
+        sort = str(sort or "")
+        if sort in ("owned", "tags", "added") or sort in gd.headers:
+            col, rev = sort, bool(reverse)
+        elif sort in OLD_SORTS:
+            col, rev = OLD_SORTS[sort]
+        else:
+            col, rev = None, False
         with self.store.lock:
             cars = car_query.filter_cars(gd, query or "", show_value, adv)
             if col:

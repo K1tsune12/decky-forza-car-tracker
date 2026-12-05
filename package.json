@@ -1,6 +1,6 @@
 {
   "name": "decky-forza-car-tracker",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Forza Horizon car collection tracker in Steam Gaming Mode, synced with the desktop app through a GitHub gist",
   "type": "module",
   "scripts": {

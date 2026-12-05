@@ -8,11 +8,17 @@ Steam Gaming Mode, and keep it in step with the
   3 / 7*), shortcuts to the list, the new cars and what you still need, and a
   *Sync now* button.
 - **Full-screen page**: one tab per game with search, All / Missing / Owned,
-  the newest-series filter, sorting (make, year, PI, newest, missing first) and
-  **Filters**: make, type, class range, country, collection, extras, year range,
-  series and tag, like the desktop app's advanced panel.
-- **Car details**: press a car to open it, then mark it owned and add or remove
-  tags. A stray touch while scrolling only opens the card, it never marks the
+  the newest-series filter and **Filters**: make, type, class range, country,
+  collection, extras, year range, series and tag, like the desktop app's
+  advanced panel.
+- **The desktop table**: the same columns (have, make, car, type, class with PI,
+  country, collection, extras, series, tags). Tap a column title to sort by it:
+  ascending, descending, then back to the default order. **Columns** picks which
+  ones to show (Collection and Extras start hidden to fit the screen); the
+  choice is kept on the Deck for each game. Search, filters and sort stay put
+  while you move around Steam.
+- **Car details**: press a car to open it and see every column at once (the
+  series with its name), mark it owned and add or remove tags. A stray touch while scrolling only opens the card, it never marks the
   car. On a controller, **X** marks or unmarks the focused car directly.
 - **Same search as the desktop app**: `ferrari`, `make:porsche`, `class:A-S1`,
   `added:new`, `-suv`, plus Portuguese and Spanish field names (`marca:`,

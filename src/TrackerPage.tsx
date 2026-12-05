@@ -1,7 +1,6 @@
 import {
   ButtonItem,
   DialogButton,
-  Dropdown,
   DropdownItem,
   Field,
   Focusable,
@@ -13,7 +12,7 @@ import {
   showModal,
 } from '@decky/ui';
 import { FC, useEffect, useRef, useState } from 'react';
-import { FaCheck, FaFilter, FaTag } from 'react-icons/fa';
+import { FaCheck, FaColumns, FaFilter } from 'react-icons/fa';
 
 import { CarModal } from './CarModal';
 import { Adv, FiltersPanel, activeFilters } from './Filters';
@@ -33,7 +32,17 @@ import {
   syncNow,
   useMeta,
 } from './backend';
-import { LangSetting, errorText, formatWhen, getLangSetting, seasonName, setLangSetting, t, useLanguage } from './i18n';
+import {
+  LangSetting,
+  colTitle,
+  errorText,
+  formatWhen,
+  getLangSetting,
+  seasonName,
+  setLangSetting,
+  t,
+  useLanguage,
+} from './i18n';
 
 export const ROUTE = '/forza-car-tracker';
 const PAGE = 60;
@@ -49,26 +58,83 @@ export function openPage(tab: string, show: Show = 'all', newOnly = false): void
   requestListeners.forEach((l) => l());
 }
 
+// Search, filters and sort of each game, kept while the plugin is loaded so
+// leaving the page (or switching tabs) doesn't reset them.
+interface View {
+  query: string;
+  adv: Adv;
+  sort: string;
+  reverse: boolean;
+  showFilters: boolean;
+}
+const views: Record<string, View> = {};
+const viewOf = (game: string): View =>
+  views[game] ?? { query: '', adv: {}, sort: '', reverse: false, showFilters: false };
+
+// Column widths, in the same proportions as the desktop table.
+const COL_WIDTH: Record<string, string> = {
+  owned: '22px',
+  Make: '1fr',
+  'Car Name': '2.6fr',
+  'Car Type': '1.25fr',
+  'Car Class': '1fr',
+  Country: '0.8fr',
+  Collection: '1.3fr',
+  'Add-Ons': '0.9fr',
+  added: '1fr',
+  tags: '0.9fr',
+};
+// Hidden columns of each game, kept on this device (the Deck screen is
+// narrower than a PC, so it has its own choice). The name is always shown.
+const DEFAULT_HIDDEN = ['Collection', 'Add-Ons'];
+const hiddenKey = (game: string) => `forza-car-tracker.hidden.${game}`;
+function loadHidden(game: string): string[] {
+  try {
+    const raw = localStorage.getItem(hiddenKey(game));
+    if (raw === null) return DEFAULT_HIDDEN;
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : DEFAULT_HIDDEN;
+  } catch {
+    return DEFAULT_HIDDEN;
+  }
+}
+function saveHidden(game: string, hidden: string[]): void {
+  try {
+    localStorage.setItem(hiddenKey(game), JSON.stringify(hidden));
+  } catch {
+    // storage full or blocked: the choice just lasts for this session
+  }
+}
+
+const gridOf = (cols: string[]): string =>
+  cols.map((c) => (c === 'owned' ? COL_WIDTH.owned : `minmax(0, ${COL_WIDTH[c] ?? '1fr'})`)).join(' ');
+
 const CLASS_COLORS: Record<string, string> = {
   D: '#4fc3f7', C: '#ffd54f', B: '#ffa04d', A: '#ff6b6b', S1: '#c77dff', S2: '#6e8bff', R: '#e8e8e8',
 };
 
 const CSS = `
-.fct-root .fct-row { display: flex !important; align-items: center; gap: 12px; text-align: left;
-  padding: 8px 12px !important; margin: 0 0 6px 0; min-height: 52px; border-radius: 8px; }
-.fct-root .fct-row.owned .fct-name { color: #5ad17a; }
-.fct-root .fct-check { flex: none; width: 28px; height: 28px; border-radius: 50%;
+.fct-root .fct-thead { position: sticky; top: 0; z-index: 2; display: grid; gap: 0 6px;
+  padding: 0 8px; margin: 0 0 4px; background: #1a1f2b; border-radius: 8px; }
+.fct-root .fct-th { width: auto !important; min-width: 0 !important; height: 30px; padding: 0 2px !important;
+  background: transparent !important; text-align: left; font-size: 11px; font-weight: 700; opacity: .8;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 6px; }
+.fct-root .fct-th.on { color: #8fb4ff; opacity: 1; }
+.fct-root .fct-th:focus, .fct-root .fct-th.gpfocus { background: #ffffff1f !important; }
+.fct-root .fct-trow { display: grid !important; gap: 0 6px; align-items: center; text-align: left;
+  padding: 4px 8px !important; margin: 0 0 2px 0; min-height: 32px; border-radius: 6px; font-size: 12px; }
+.fct-root .fct-td { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.fct-root .fct-td.name { font-weight: 600; opacity: 1; }
+.fct-root .fct-trow.owned .fct-td.name { color: #5ad17a; }
+.fct-root .fct-check { width: 18px; height: 18px; border-radius: 50%;
   border: 2px solid #ffffff40; display: grid; place-items: center; color: transparent; }
-.fct-root .fct-row.owned .fct-check { background: #5ad17a; border-color: #5ad17a; color: #10331c; }
-.fct-root .fct-info { flex: 1; min-width: 0; }
-.fct-root .fct-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fct-root .fct-sub { font-size: 12px; opacity: .7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fct-root .fct-trow.owned .fct-check { background: #5ad17a; border-color: #5ad17a; color: #10331c; }
 .fct-root .fct-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 5px;
   margin-left: 6px; background: #ffffff20; }
 .fct-root .fct-badge.new { background: #ffc857; color: #1b1b1b; }
-.fct-root .fct-cls { flex: none; min-width: 52px; text-align: center; border-radius: 7px;
-  padding: 3px 4px; font-weight: 700; font-size: 13px; color: #111; line-height: 1.1; }
-.fct-root .fct-cls small { display: block; font-size: 10px; opacity: .75; }
+.fct-root .fct-cls { display: inline-block; min-width: 16px; text-align: center; border-radius: 4px;
+  padding: 0 4px; font-weight: 700; font-size: 11px; color: #111; margin-right: 4px; }
+.fct-root .fct-pi { font-size: 11px; opacity: .75; }
 .fct-root .fct-bar { height: 8px; border-radius: 6px; background: #2b3a57; overflow: hidden; flex: 1; }
 .fct-root .fct-bar i { display: block; height: 100%; background: #4f8cff; }
 .fct-root .fct-seg { width: auto !important; min-width: 0 !important; flex: 1 1 0; padding: 0 10px !important;
@@ -81,46 +147,68 @@ const CSS = `
   padding: 10px; margin: 0 0 10px; border-radius: 8px; background: #ffffff0d; }
 .fct-root .fct-filter-label { font-size: 11px; opacity: .7; margin: 0 0 3px 2px; }
 .fct-root .fct-filter button { width: 100%; }
+.fct-root .fct-colpick { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; margin: 0 0 10px;
+  border-radius: 8px; background: #ffffff0d; }
+.fct-root .fct-colpick-hint { width: 100%; font-size: 12px; opacity: .7; }
+.fct-root .fct-chip { width: auto !important; min-width: 0 !important; padding: 0 14px !important;
+  height: 34px; font-size: 13px; }
+.fct-root .fct-chip.on { background: #4f8cff !important; color: #fff !important; }
 .fct-root .fct-error { color: #ff8a8a; padding: 20px 0; text-align: center; }
 `;
 
-// A press opens the car (mark owned, tags), so a stray touch while scrolling
-// never marks it; X on a controller toggles it directly.
-const CarButton: FC<{ car: CarRow; onOpen: (car: CarRow) => void; onToggle: (car: CarRow) => void }> = ({
-  car,
-  onOpen,
-  onToggle,
-}) => (
+const Cell: FC<{ col: string; car: CarRow }> = ({ col, car }) => {
+  switch (col) {
+    case 'owned':
+      return (
+        <div className="fct-check">
+          <FaCheck size={9} />
+        </div>
+      );
+    case 'Car Name':
+      return (
+        <div className="fct-td name">
+          {car.name}
+          {car.new && <span className="fct-badge new">{t('badge.new')}</span>}
+        </div>
+      );
+    case 'Car Class':
+      return (
+        <div className="fct-td">
+          <span className="fct-cls" style={{ background: CLASS_COLORS[car.cls] ?? '#888' }}>
+            {car.cls || '?'}
+          </span>
+          <span className="fct-pi">{car.pi ?? ''}</span>
+        </div>
+      );
+    case 'added':
+      return <div className="fct-td">{seasonName(car.added)}</div>;
+    case 'tags':
+      return <div className="fct-td">{car.tags.join(', ')}</div>;
+    default:
+      return <div className="fct-td">{car.cols?.[col] ?? ''}</div>;
+  }
+};
+
+// A press opens the car (details, mark owned, tags), so a stray touch while
+// scrolling never marks it; X on a controller toggles it directly.
+const CarRowButton: FC<{
+  car: CarRow;
+  cols: string[];
+  grid: string;
+  onOpen: (car: CarRow) => void;
+  onToggle: (car: CarRow) => void;
+}> = ({ car, cols, grid, onOpen, onToggle }) => (
   <DialogButton
-    className={`fct-row${car.owned ? ' owned' : ''}`}
+    className={`fct-trow${car.owned ? ' owned' : ''}`}
+    style={{ gridTemplateColumns: grid }}
     onClick={() => onOpen(car)}
     onSecondaryButton={() => onToggle(car)}
     onSecondaryActionDescription={t('car.toggle')}
     onOKActionDescription={t('car.details')}
   >
-    <div className="fct-check">
-      <FaCheck size={13} />
-    </div>
-    <div className="fct-info">
-      <div className="fct-name">
-        {car.name}
-        {car.new && <span className="fct-badge new">{t('badge.new')}</span>}
-        {car.added && car.added !== 'Launch' && !car.new && <span className="fct-badge">{seasonName(car.added)}</span>}
-      </div>
-      <div className="fct-sub">
-        {[car.type, car.country, car.coll, car.addon].filter(Boolean).join(' · ')}
-        {car.tags.length > 0 && (
-          <>
-            {' · '}
-            <FaTag size={10} style={{ verticalAlign: 'baseline' }} /> {car.tags.join(', ')}
-          </>
-        )}
-      </div>
-    </div>
-    <div className="fct-cls" style={{ background: CLASS_COLORS[car.cls] ?? '#888' }}>
-      {car.cls}
-      <small>{car.pi ?? ''}</small>
-    </div>
+    {cols.map((c) => (
+      <Cell key={c} col={c} car={car} />
+    ))}
   </DialogButton>
 );
 
@@ -149,16 +237,45 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
   setShow,
   setNewOnly,
 }) => {
-  const [query, setQuery] = useState('');
-  const [debounced, setDebounced] = useState('');
-  const [sort, setSort] = useState('');
+  const saved = viewOf(game.key);
+  const [query, setQuery] = useState(saved.query);
+  const [debounced, setDebounced] = useState(saved.query);
+  const [sort, setSort] = useState(saved.sort);
+  const [reverse, setReverse] = useState(saved.reverse);
   const [limit, setLimit] = useState(PAGE);
   const [rows, setRows] = useState<CarRow[]>([]);
   const [count, setCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
-  const [adv, setAdv] = useState<Adv>({});
-  const [showFilters, setShowFilters] = useState(false);
+  const [adv, setAdv] = useState<Adv>(saved.adv);
+  const [showFilters, setShowFilters] = useState(saved.showFilters);
+  const [hidden, setHidden] = useState<string[]>(() => loadHidden(game.key));
+  const [showCols, setShowCols] = useState(false);
+  const toggleCol = (col: string) => {
+    const next = hidden.includes(col) ? hidden.filter((c) => c !== col) : [...hidden, col];
+    setHidden(next);
+    saveHidden(game.key, next);
+  };
+  useEffect(() => {
+    views[game.key] = { query, adv, sort, reverse, showFilters };
+  }, [game.key, query, adv, sort, reverse, showFilters]);
+
+  // the desktop table's columns: Have, the data columns, Added, Tags
+  const allCols = ['owned', ...(game.headers ?? []), ...(game.seasons.length ? ['added'] : []), 'tags'];
+  const cols = allCols.filter((c) => c === 'Car Name' || !hidden.includes(c));
+  const grid = gridOf(cols);
+  // a column title cycles ascending, descending, then back to the default order
+  const sortBy = (col: string) => {
+    if (sort !== col) {
+      setSort(col);
+      setReverse(false);
+    } else if (!reverse) {
+      setReverse(true);
+    } else {
+      setSort('');
+      setReverse(false);
+    }
+  };
   const version = useRef(-1);
   const alive = useRef(true);
   useEffect(
@@ -184,10 +301,10 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
     const id = setTimeout(() => setDebounced(query), 350);
     return () => clearTimeout(id);
   }, [query]);
-  useEffect(() => setLimit(PAGE), [debounced, show, advKey, sort, game.key]);
+  useEffect(() => setLimit(PAGE), [debounced, show, advKey, sort, reverse, game.key]);
 
   const load = () =>
-    getCars(game.key, debounced, show, effAdv, sort, limit)
+    getCars(game.key, debounced, show, effAdv, sort, limit, reverse)
       .then((r) => {
         if (!alive.current) return;
         if (!r.ok) {
@@ -204,7 +321,7 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
 
   useEffect(() => {
     load();
-  }, [debounced, show, advKey, sort, limit, game.key]);
+  }, [debounced, show, advKey, sort, reverse, limit, game.key]);
 
   // pick up changes made by a background sync
   useEffect(() => {
@@ -219,7 +336,7 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
         .catch(() => {});
     }, 3000);
     return () => clearInterval(id);
-  }, [debounced, show, advKey, sort, limit, game.key]);
+  }, [debounced, show, advKey, sort, reverse, limit, game.key]);
 
   const toggle = (car: CarRow) => {
     setRows((rs) => rs.map((r) => (r.id === car.id ? { ...r, owned: !car.owned } : r)));
@@ -229,7 +346,7 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
   };
 
   const open = (car: CarRow) => {
-    showModal(<CarModal game={game.key} car={car} allTags={game.tags} onChanged={load} />);
+    showModal(<CarModal game={game.key} car={car} headers={game.headers ?? []} allTags={game.tags} onChanged={load} />);
   };
   const nFilters = activeFilters(effAdv);
 
@@ -262,21 +379,40 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
           {t('filters')}
           {nFilters ? ` (${nFilters})` : ''}
         </DialogButton>
-        <div style={{ flex: 'none', width: '200px' }}>
-          <Dropdown
-            rgOptions={['', 'name', 'pi', 'pi_asc', ...(game.seasons.length ? ['added'] : []), 'missing'].map((s) => ({
-              data: s,
-              label: t(`sort.${s || 'make'}` as any),
-            }))}
-            selectedOption={sort}
-            onChange={(o) => setSort(o.data as string)}
-          />
-        </div>
+        <DialogButton className={`fct-seg filt${showCols ? ' on' : ''}`} onClick={() => setShowCols(!showCols)}>
+          <FaColumns size={12} style={{ marginRight: '6px' }} />
+          {t('cols.button')}
+        </DialogButton>
       </Focusable>
+      {showCols && (
+        <Focusable className="fct-colpick" flow-children="horizontal">
+          <div className="fct-colpick-hint">{t('cols.hint')}</div>
+          {allCols
+            .filter((c) => c !== 'Car Name')
+            .map((c) => (
+              <DialogButton
+                key={c}
+                className={`fct-chip${hidden.includes(c) ? '' : ' on'}`}
+                onClick={() => toggleCol(c)}
+              >
+                {hidden.includes(c) ? '' : '✓ '}
+                {colTitle(c)}
+              </DialogButton>
+            ))}
+        </Focusable>
+      )}
       {showFilters && <FiltersPanel game={game} adv={effAdv} setAdv={setAdvAll} />}
       <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '6px' }}>
-        {t('showing', { shown: Math.min(rows.length, count), count })}
+        {t('showing', { shown: Math.min(rows.length, count), count })} · {t('sort.hint')}
       </div>
+      <Focusable className="fct-thead" style={{ gridTemplateColumns: grid }} flow-children="horizontal">
+        {cols.map((c) => (
+          <DialogButton key={c} className={`fct-th${sort === c ? ' on' : ''}`} onClick={() => sortBy(c)}>
+            {c === 'owned' ? '✓' : colTitle(c)}
+            {sort === c ? (reverse ? ' ▼' : ' ▲') : ''}
+          </DialogButton>
+        ))}
+      </Focusable>
       {failed && rows.length === 0 ? (
         <div className="fct-error">
           {t('load.error')}
@@ -293,7 +429,7 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
       ) : (
         <Focusable style={{ display: 'flex', flexDirection: 'column' }}>
           {rows.map((car) => (
-            <CarButton key={car.id} car={car} onOpen={open} onToggle={toggle} />
+            <CarRowButton key={car.id} car={car} cols={cols} grid={grid} onOpen={open} onToggle={toggle} />
           ))}
           {rows.length < count && <DialogButton onClick={() => setLimit(limit + PAGE)}>{t('more')}</DialogButton>}
         </Focusable>
