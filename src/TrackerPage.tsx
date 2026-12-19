@@ -48,28 +48,89 @@ export const ROUTE = '/forza-car-tracker';
 const PAGE = 60;
 type Show = 'all' | 'missing' | 'owned';
 
-// What the Quick Access buttons ask the page to show; kept for the next mount
-// and pushed to a page that is already mounted.
-let request = { tab: 'fh6', show: 'all' as Show, newOnly: false };
-const requestListeners = new Set<() => void>();
-
-export function openPage(tab: string, show: Show = 'all', newOnly = false): void {
-  request = { tab, show, newOnly };
-  requestListeners.forEach((l) => l());
-}
-
-// Search, filters and sort of each game, kept while the plugin is loaded so
-// leaving the page (or switching tabs) doesn't reset them.
+// Search, filters, sort and the all / missing / owned choice of each game,
+// saved on this device like the desktop app does: the page always opens the
+// way it was left, even after a reboot.
 interface View {
   query: string;
   adv: Adv;
   sort: string;
   reverse: boolean;
   showFilters: boolean;
+  show: Show;
+  newOnly: boolean;
 }
+const SHOWS: Show[] = ['all', 'missing', 'owned'];
+const viewKey = (game: string) => `forza-car-tracker.view.${game}`;
 const views: Record<string, View> = {};
-const viewOf = (game: string): View =>
-  views[game] ?? { query: '', adv: {}, sort: '', reverse: false, showFilters: false };
+
+function viewOf(game: string): View {
+  if (views[game]) return views[game];
+  let v: Partial<View> = {};
+  try {
+    const raw = JSON.parse(localStorage.getItem(viewKey(game)) ?? '{}');
+    if (raw && typeof raw === 'object') v = raw;
+  } catch {
+    // unreadable: start from the defaults
+  }
+  const adv: Adv = {};
+  if (v.adv && typeof v.adv === 'object') {
+    for (const [k, x] of Object.entries(v.adv)) if (typeof x === 'string') adv[k] = x;
+  }
+  views[game] = {
+    query: typeof v.query === 'string' ? v.query : '',
+    adv,
+    sort: typeof v.sort === 'string' ? v.sort : '',
+    reverse: v.reverse === true,
+    showFilters: v.showFilters === true,
+    show: SHOWS.includes(v.show as Show) ? (v.show as Show) : 'all',
+    newOnly: v.newOnly === true,
+  };
+  return views[game];
+}
+
+function saveView(game: string, v: View): void {
+  views[game] = v;
+  try {
+    localStorage.setItem(viewKey(game), JSON.stringify(v));
+  } catch {
+    // storage full or blocked: the view just lasts for this session
+  }
+}
+
+// The last game tab, so a plain "open" lands where the list was left.
+const TAB_KEY = 'forza-car-tracker.tab';
+export function lastTab(): string {
+  try {
+    return localStorage.getItem(TAB_KEY) || 'fh6';
+  } catch {
+    return 'fh6';
+  }
+}
+function saveTab(tab: string): void {
+  if (tab === 'settings') return;
+  try {
+    localStorage.setItem(TAB_KEY, tab);
+  } catch {
+    // ignore
+  }
+}
+
+// What the Quick Access buttons ask for. "Open the list" passes no filter, so
+// the page opens exactly as it was left; the shortcuts change only the
+// all / missing / owned and "new" choices, which then stay like any other.
+let request = { tab: lastTab(), seq: 0 };
+const requestListeners = new Set<() => void>();
+
+export function openPage(tab: string, show?: Show, newOnly?: boolean): void {
+  if (show !== undefined || newOnly !== undefined) {
+    const v = viewOf(tab);
+    saveView(tab, { ...v, show: show ?? v.show, newOnly: newOnly ?? v.newOnly });
+  }
+  saveTab(tab);
+  request = { tab, seq: request.seq + 1 };
+  requestListeners.forEach((l) => l());
+}
 
 // Column widths, in the same proportions as the desktop table.
 const COL_WIDTH: Record<string, string> = {
@@ -230,14 +291,11 @@ const Progress: FC<{ game: GameMeta }> = ({ game }) => {
   );
 };
 
-const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: Show) => void; setNewOnly: (v: boolean) => void }> = ({
-  game,
-  show,
-  newOnly,
-  setShow,
-  setNewOnly,
-}) => {
+const GameTab: FC<{ game: GameMeta }> = ({ game }) => {
   const saved = viewOf(game.key);
+  const [show, setShow] = useState<Show>(saved.show);
+  const [newOnlyRaw, setNewOnly] = useState(saved.newOnly);
+  const newOnly = newOnlyRaw && !!game.latest;
   const [query, setQuery] = useState(saved.query);
   const [debounced, setDebounced] = useState(saved.query);
   const [sort, setSort] = useState(saved.sort);
@@ -262,8 +320,8 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
     saveHidden(game.key, next);
   };
   useEffect(() => {
-    views[game.key] = { query, adv, sort, reverse, showFilters };
-  }, [game.key, query, adv, sort, reverse, showFilters]);
+    saveView(game.key, { query, adv, sort, reverse, showFilters, show, newOnly: newOnlyRaw });
+  }, [game.key, query, adv, sort, reverse, showFilters, show, newOnlyRaw]);
 
   // the desktop table's columns: Have, the data columns, Added, Tags
   const allCols = ['owned', ...(game.headers ?? []), ...(game.seasons.length ? ['added'] : []), 'tags'];
@@ -408,7 +466,8 @@ const GameTab: FC<{ game: GameMeta; show: Show; newOnly: boolean; setShow: (s: S
       )}
       {showFilters && <FiltersPanel game={game} adv={effAdv} setAdv={setAdvAll} />}
       <div style={{ fontSize: '12px', opacity: 0.7, marginBottom: '6px' }}>
-        {t('showing', { shown: Math.min(rows.length, count), count })} · {t('sort.hint')}
+        {loading && rows.length === 0 ? t('loading') : t('showing', { shown: Math.min(rows.length, count), count })} ·{' '}
+        {t('sort.hint')}
       </div>
       <Focusable className="fct-thead" style={{ gridTemplateColumns: grid }} flow-children="horizontal">
         {cols.map((c) => (
@@ -578,15 +637,14 @@ export const TrackerPage: FC = () => {
   useLanguage();
   const meta = useMeta();
   const [tab, setTab] = useState(request.tab);
-  const [show, setShow] = useState<Show>(request.show);
-  const [newOnly, setNewOnly] = useState(request.newOnly);
+  // bumped by the Quick Access buttons: the game tab reopens with its saved view
+  const [seq, setSeq] = useState(request.seq);
 
   useEffect(() => {
     refreshMeta().catch(() => {});
     const follow = () => {
       setTab(request.tab);
-      setShow(request.show);
-      setNewOnly(request.newOnly);
+      setSeq(request.seq);
     };
     requestListeners.add(follow);
     return () => {
@@ -638,6 +696,7 @@ export const TrackerPage: FC = () => {
         onShowTab={(id: string) => {
           setTab(id);
           request = { ...request, tab: id };
+          saveTab(id);
         }}
         tabs={[
           ...meta.games.map((g) => ({
@@ -645,7 +704,7 @@ export const TrackerPage: FC = () => {
             title: g.label,
             content: (
               <div style={{ paddingBottom: '90px' }}>
-                <GameTab game={g} show={show} newOnly={newOnly && !!g.latest} setShow={setShow} setNewOnly={setNewOnly} />
+                <GameTab key={`${g.key}-${seq}`} game={g} />
               </div>
             ),
           })),

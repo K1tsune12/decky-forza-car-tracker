@@ -5,11 +5,12 @@ import { FaCarSide } from 'react-icons/fa';
 
 import { getMetaError, refreshMeta, syncNow, useMeta } from './backend';
 import { errorText, formatWhen, initLanguage, seasonName, t, useLanguage } from './i18n';
-import { ROUTE, TrackerPage, openPage } from './TrackerPage';
+import { ROUTE, TrackerPage, lastTab, openPage } from './TrackerPage';
 
 const PLUGIN_NAME = 'Forza Car Tracker';
 
-function go(tab: string, show: 'all' | 'missing' | 'owned' = 'all', newOnly = false): void {
+// No show / newOnly: open the list as it was left. With them: a shortcut.
+function go(tab: string, show?: 'all' | 'missing' | 'owned', newOnly?: boolean): void {
   openPage(tab, show, newOnly);
   Navigation.Navigate(ROUTE);
   Navigation.CloseSideMenus();
@@ -18,7 +19,7 @@ function go(tab: string, show: 'all' | 'missing' | 'owned' = 'all', newOnly = fa
 function QuickPanel() {
   useLanguage();
   const meta = useMeta();
-  const [gameKey, setGameKey] = useState('fh6');
+  const [gameKey, setGameKey] = useState(lastTab);
   const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
@@ -84,7 +85,7 @@ function QuickPanel() {
           </PanelSectionRow>
         )}
         <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => go(game.key, 'missing')}>
+          <ButtonItem layout="below" onClick={() => go(game.key, 'missing', false)}>
             {t('qam.missing')}
           </ButtonItem>
         </PanelSectionRow>

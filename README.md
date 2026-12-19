@@ -32,7 +32,7 @@ Steam Gaming Mode, and keep it in step with the
 - 🔍 **Same search as the desktop app**: `ferrari`, `make:porsche`, `class:A-S1`,
   `added:new`, `-suv`, plus Portuguese and Spanish field names (`marca:`,
   `classe:` / `clase:`, `serie:novo` / `serie:nuevo`, `status:falta`...).
-- 💾 **Remembers** search, filters and sort per game while you move around Steam.
+- 💾 **Opens the way you left it**: search, filters, sort and All / Missing / Owned are saved per game on the device, even after a reboot, just like the desktop app.
 - 🌍 **Languages**: English, Português (Brasil) and Español (follows Steam by
   default).
 
