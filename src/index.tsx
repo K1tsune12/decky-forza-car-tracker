@@ -1,5 +1,5 @@
 import { definePlugin, routerHook, toaster } from '@decky/api';
-import { ButtonItem, DropdownItem, Navigation, PanelSection, PanelSectionRow, staticClasses } from '@decky/ui';
+import { ButtonItem, DropdownItem, Navigation, PanelSection, PanelSectionRow } from '@decky/ui';
 import { useEffect, useState } from 'react';
 import { FaCarSide } from 'react-icons/fa';
 
@@ -49,7 +49,7 @@ function QuickPanel() {
       <PanelSection>
         <PanelSectionRow>
           <DropdownItem
-            label=""
+            childrenContainerWidth="max"
             rgOptions={meta.games.map((g) => ({ data: g.key, label: g.label }))}
             selectedOption={game.key}
             onChange={(o) => setGameKey(o.data as string)}
@@ -134,7 +134,6 @@ export default definePlugin(() => {
 
   return {
     name: PLUGIN_NAME,
-    titleView: <div className={staticClasses.Title}>{PLUGIN_NAME}</div>,
     content: <QuickPanel />,
     icon: <FaCarSide />,
     onDismount() {
